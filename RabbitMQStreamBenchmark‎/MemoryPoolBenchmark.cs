@@ -77,7 +77,7 @@ namespace RabbitMQStreamBenchmark‎
             }
         }
 
-        [Benchmark(Baseline = false, Description = "WithoutRelease")]
+        [Benchmark(Baseline = false, Description = "WithRelease")]
         public async Task WithReleaseAsync()
         {
             for (var i = 0; i < MessagesCount; i++)
