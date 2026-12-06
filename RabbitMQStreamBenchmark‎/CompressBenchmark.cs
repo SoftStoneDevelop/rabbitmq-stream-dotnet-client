@@ -1,0 +1,150 @@
+﻿// This source code is dual-licensed under the Apache License, version
+// 2.0, and the Mozilla Public License, version 2.0.
+// Copyright (c) 2017-2023 Broadcom. All Rights Reserved. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
+
+using System;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Jobs;
+using RabbitMQ.Stream.Client;
+using RabbitMQ.Stream.Client.Reliable;
+
+namespace RabbitMQStreamBenchmark‎
+{
+    public class MyGzipCompressionCodec : ICompressionCodec
+    {
+        private ReadOnlySequence<byte> compressedReadOnlySequence;
+
+        public void Compress(List<Message> messages, CompressionLevel compressionLevel)
+        {
+            MessagesCount = messages.Count;
+            UnCompressedSize = messages.Sum(msg => 4 + msg.Size);
+
+            var tempArray = ArrayPool<byte>.Shared.Rent(UnCompressedSize);
+            using var compressedMemory = new MemoryStream();
+            try
+            {
+                var offset = 0;
+                foreach (var msg in messages)
+                {
+                    BinaryPrimitives.WriteUInt32BigEndian(tempArray.AsSpan(offset), (uint)msg.Size);
+                    offset += 4;
+                    offset += msg.Write(tempArray.AsSpan(offset));
+                }
+
+                using (var gZipStream = new GZipStream(compressedMemory, CompressionMode.Compress))
+                {
+                    gZipStream.Write(tempArray);
+                }
+
+                compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedMemory.ToArray());
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(tempArray);
+            }
+        }
+
+        public int Write(Span<byte> span)
+        {
+            compressedReadOnlySequence.CopyTo(span);
+            return (int)compressedReadOnlySequence.Length;
+        }
+
+        public int CompressedSize => (int)compressedReadOnlySequence.Length;
+        public int UnCompressedSize { get; private set; }
+        public int MessagesCount { get; private set; }
+        public CompressionType CompressionType => CompressionType.Gzip;
+
+        public ReadOnlySequence<byte> UnCompress(ReadOnlySequence<byte> source, uint dataLen, uint unCompressedDataSize)
+        {
+            using var sourceMemoryStream = new MemoryStream(source.ToArray(), 0, (int)dataLen);
+            using var resultMemoryStream = new MemoryStream((int)unCompressedDataSize);
+            using (var gZipStream =
+                   new GZipStream(sourceMemoryStream, CompressionMode.Decompress))
+            {
+                gZipStream.CopyTo(resultMemoryStream);
+            }
+
+            return new ReadOnlySequence<byte>(resultMemoryStream.ToArray());
+        }
+    }
+
+    [MemoryDiagnoser]
+    [SimpleJob(RuntimeMoniker.Net80)]
+    public class CompressBenchmark : BenchmarkBase
+    {
+        [Params(10, 100, 1_000, 10_000)]
+        public int MessagesCount;
+
+        private Producer _producer;
+        private static readonly byte[] s_messageData = new byte[10_000];
+
+        [GlobalSetup]
+        public async Task GlobalSetup()
+        {
+            StreamCompressionCodecs.RegisterCodec<MyGzipCompressionCodec>((CompressionType)5);
+            await OneTimeSetUp().ConfigureAwait(false);
+
+            var streamSystemConfig = new StreamSystemConfig()
+            {
+                Endpoints = new List<EndPoint> { new IPEndPoint(IPAddress.Loopback, _container.GetMappedPublicPort(5552)) }
+            };
+            var system = await StreamSystem.Create(streamSystemConfig).ConfigureAwait(false);
+            const string StreamName = "compression-stream";
+            await system.CreateStream(new StreamSpec(StreamName)).ConfigureAwait(false);
+
+            var producerConfig = new ProducerConfig(system, StreamName);
+            _producer = await Producer.Create(producerConfig).ConfigureAwait(false);
+        }
+
+        [GlobalCleanup]
+        public async Task GlobalCleanup()
+        {
+            await OneTimeTearDown().ConfigureAwait(false);
+        }
+
+        [Benchmark(Baseline = true, Description = "Current")]
+        public async Task CurrentAsync()
+        {
+            var messages = new List<Message>(MessagesCount);
+            for (var i = 0; i < MessagesCount; i++)
+            {
+                messages.Add(new Message(s_messageData));
+            }
+
+            await _producer.Send(messages, CompressionType.Gzip).ConfigureAwait(false);
+        }
+
+        [Benchmark(Baseline = false, Description = "ArrayPool Optimal")]
+        public async Task OptimalAsync()
+        {
+            var messages = new List<Message>(MessagesCount);
+            for (var i = 0; i < MessagesCount; i++)
+            {
+                messages.Add(new Message(s_messageData));
+            }
+
+            await _producer.Send(messages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
+        }
+
+        [Benchmark(Baseline = false, Description = "ArrayPool Fastest")]
+        public async Task WithReleaseAsync()
+        {
+            var messages = new List<Message>(MessagesCount);
+            for (var i = 0; i < MessagesCount; i++)
+            {
+                messages.Add(new Message(s_messageData));
+            }
+
+            await _producer.Send(messages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+        }
+    }
+}
