@@ -86,7 +86,7 @@ namespace RabbitMQStreamBenchmark‎
         public int MessagesCount;
 
         private Producer _producer;
-        private static readonly byte[] s_messageData = new byte[10_000];
+        private List<Message> _messages;
 
         [GlobalSetup]
         public async Task GlobalSetup()
@@ -112,40 +112,46 @@ namespace RabbitMQStreamBenchmark‎
             await OneTimeTearDown().ConfigureAwait(false);
         }
 
+        [IterationSetup]
+        public void IterationSetup()
+        {
+            _messages = new List<Message>(MessagesCount);
+            for (var i = 0; i < MessagesCount; i++)
+            {
+                var data = new byte[i];
+                Random.Shared.NextBytes(data);
+                _messages.Add(new Message(data));
+            }
+        }
+
+        [IterationCleanup]
+        public void IterationCleanup()
+        {
+            _messages = null;
+        }
+
         [Benchmark(Baseline = true, Description = "Current")]
         public async Task CurrentAsync()
         {
-            var messages = new List<Message>(MessagesCount);
-            for (var i = 0; i < MessagesCount; i++)
-            {
-                messages.Add(new Message(s_messageData));
-            }
-
-            await _producer.Send(messages, CompressionType.Gzip).ConfigureAwait(false);
+            await _producer.Send(_messages, CompressionType.Gzip).ConfigureAwait(false);
         }
 
         [Benchmark(Baseline = false, Description = "ArrayPool Optimal")]
         public async Task OptimalAsync()
         {
-            var messages = new List<Message>(MessagesCount);
-            for (var i = 0; i < MessagesCount; i++)
-            {
-                messages.Add(new Message(s_messageData));
-            }
-
-            await _producer.Send(messages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
+            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
         }
 
         [Benchmark(Baseline = false, Description = "ArrayPool Fastest")]
-        public async Task WithReleaseAsync()
+        public async Task FastestAsync()
         {
-            var messages = new List<Message>(MessagesCount);
-            for (var i = 0; i < MessagesCount; i++)
-            {
-                messages.Add(new Message(s_messageData));
-            }
+            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+        }
 
-            await _producer.Send(messages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+        [Benchmark(Baseline = false, Description = "ArrayPool SmallestSize")]
+        public async Task SmallestSizeAsync()
+        {
+            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.SmallestSize).ConfigureAwait(false);
         }
     }
 }
