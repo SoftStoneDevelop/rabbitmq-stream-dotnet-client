@@ -45,7 +45,7 @@ namespace RabbitMQStreamBenchmark‎
                     gZipStream.Write(span);
                 }
 
-                compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedMemory.ToArray());
+                compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedMemory.GetBuffer(), 0, (int)compressedMemory.Length);
             }
             finally
             {
@@ -87,10 +87,19 @@ namespace RabbitMQStreamBenchmark‎
 
         private Producer _producer;
         private List<Message> _messages;
+        private List<Message> _currentMessages;
 
         [GlobalSetup]
         public async Task GlobalSetup()
         {
+            _messages = new List<Message>(10_000);
+            for (var i = 0; i < 10_000; i++)
+            {
+                var data = new byte[i];
+                Random.Shared.NextBytes(data);
+                _messages.Add(new Message(data));
+            }
+
             StreamCompressionCodecs.RegisterCodec<MyGzipCompressionCodec>((CompressionType)5);
             await OneTimeSetUp().ConfigureAwait(false);
 
@@ -115,43 +124,41 @@ namespace RabbitMQStreamBenchmark‎
         [IterationSetup]
         public void IterationSetup()
         {
-            _messages = new List<Message>(MessagesCount);
+            _currentMessages = new List<Message>(MessagesCount);
             for (var i = 0; i < MessagesCount; i++)
             {
-                var data = new byte[i];
-                Random.Shared.NextBytes(data);
-                _messages.Add(new Message(data));
+                _currentMessages.Add(_messages[i]);
             }
         }
 
         [IterationCleanup]
         public void IterationCleanup()
         {
-            _messages = null;
+            _currentMessages = null;
         }
 
         [Benchmark(Baseline = true, Description = "Current")]
         public async Task CurrentAsync()
         {
-            await _producer.Send(_messages, CompressionType.Gzip).ConfigureAwait(false);
-        }
-
-        [Benchmark(Baseline = false, Description = "ArrayPool Optimal")]
-        public async Task OptimalAsync()
-        {
-            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
+            await _producer.Send(_currentMessages, CompressionType.Gzip).ConfigureAwait(false);
         }
 
         [Benchmark(Baseline = false, Description = "ArrayPool Fastest")]
         public async Task FastestAsync()
         {
-            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+        }
+
+        [Benchmark(Baseline = false, Description = "ArrayPool Optimal")]
+        public async Task OptimalAsync()
+        {
+            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
         }
 
         [Benchmark(Baseline = false, Description = "ArrayPool SmallestSize")]
         public async Task SmallestSizeAsync()
         {
-            await _producer.Send(_messages, (CompressionType)5, CompressionLevel.SmallestSize).ConfigureAwait(false);
+            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.SmallestSize).ConfigureAwait(false);
         }
     }
 }
