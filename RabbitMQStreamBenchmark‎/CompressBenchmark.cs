@@ -9,13 +9,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Jobs;
 using RabbitMQ.Stream.Client;
-using RabbitMQ.Stream.Client.Reliable;
 
 namespace RabbitMQStreamBenchmark‎
 {
@@ -93,12 +91,11 @@ namespace RabbitMQStreamBenchmark‎
 
     [MemoryDiagnoser]
     [SimpleJob(RuntimeMoniker.Net80)]
-    public class CompressBenchmark : BenchmarkBase
+    public class CompressBenchmark
     {
         [Params(100, 1_000, 10_000)]
         public int MessagesCount;
 
-        private Producer _producer;
         private List<Message> _messages;
         private List<Message> _currentMessages;
 
@@ -112,26 +109,12 @@ namespace RabbitMQStreamBenchmark‎
                 Random.Shared.NextBytes(data);
                 _messages.Add(new Message(data));
             }
-
-            StreamCompressionCodecs.RegisterCodec<MyGzipCompressionCodec>((CompressionType)5);
-            await OneTimeSetUp().ConfigureAwait(false);
-
-            var streamSystemConfig = new StreamSystemConfig()
-            {
-                Endpoints = new List<EndPoint> { new IPEndPoint(IPAddress.Loopback, _container.GetMappedPublicPort(5552)) }
-            };
-            var system = await StreamSystem.Create(streamSystemConfig).ConfigureAwait(false);
-            const string StreamName = "compression-stream";
-            await system.CreateStream(new StreamSpec(StreamName)).ConfigureAwait(false);
-
-            var producerConfig = new ProducerConfig(system, StreamName);
-            _producer = await Producer.Create(producerConfig).ConfigureAwait(false);
         }
 
         [GlobalCleanup]
         public async Task GlobalCleanup()
         {
-            await OneTimeTearDown().ConfigureAwait(false);
+            _messages = null;
         }
 
         [IterationSetup]
@@ -151,27 +134,31 @@ namespace RabbitMQStreamBenchmark‎
         }
 
         [Benchmark(Baseline = true, Description = "Current")]
-        public async Task CurrentAsync()
+        public void Current()
         {
-            await _producer.Send(_currentMessages, CompressionType.Gzip).ConfigureAwait(false);
+            var codec = new GzipCompressionCodec();
+            codec.Compress(_currentMessages, CompressionLevel.Optimal);
         }
 
         [Benchmark(Baseline = false, Description = "New GzipCompressionCodec Fastest")]
-        public async Task FastestAsync()
+        public void Fastest()
         {
-            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
+            var codec = new MyGzipCompressionCodec();
+            codec.Compress(_currentMessages, CompressionLevel.Fastest);
         }
 
         [Benchmark(Baseline = false, Description = "New GzipCompressionCodec Optimal")]
-        public async Task OptimalAsync()
+        public void Optimal()
         {
-            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
+            var codec = new MyGzipCompressionCodec();
+            codec.Compress(_currentMessages, CompressionLevel.Optimal);
         }
 
         [Benchmark(Baseline = false, Description = "New GzipCompressionCodec SmallestSize")]
-        public async Task SmallestSizeAsync()
+        public void SmallestSize()
         {
-            await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.SmallestSize).ConfigureAwait(false);
+            var codec = new MyGzipCompressionCodec();
+            codec.Compress(_currentMessages, CompressionLevel.SmallestSize);
         }
     }
 }
