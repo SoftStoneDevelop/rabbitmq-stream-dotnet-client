@@ -32,16 +32,17 @@ namespace RabbitMQStreamBenchmark‎
             try
             {
                 var offset = 0;
+                var span = tempArray.AsSpan(0, UnCompressedSize);
                 foreach (var msg in messages)
                 {
-                    BinaryPrimitives.WriteUInt32BigEndian(tempArray.AsSpan(offset), (uint)msg.Size);
+                    BinaryPrimitives.WriteUInt32BigEndian(span.Slice(offset), (uint)msg.Size);
                     offset += 4;
-                    offset += msg.Write(tempArray.AsSpan(offset));
+                    offset += msg.Write(span.Slice(offset));
                 }
 
                 using (var gZipStream = new GZipStream(compressedMemory, CompressionMode.Compress))
                 {
-                    gZipStream.Write(tempArray);
+                    gZipStream.Write(span);
                 }
 
                 compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedMemory.ToArray());
@@ -81,7 +82,7 @@ namespace RabbitMQStreamBenchmark‎
     [SimpleJob(RuntimeMoniker.Net80)]
     public class CompressBenchmark : BenchmarkBase
     {
-        [Params(10, 100, 1_000, 10_000)]
+        [Params(100, 1_000, 10_000)]
         public int MessagesCount;
 
         private Producer _producer;
