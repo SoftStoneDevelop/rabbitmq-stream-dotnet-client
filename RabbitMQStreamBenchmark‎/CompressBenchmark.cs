@@ -36,7 +36,6 @@ namespace RabbitMQStreamBenchmark‎
             UnCompressedSize = unCompressedSize;
 
             var tempArray = ArrayPool<byte>.Shared.Rent(UnCompressedSize);
-            using var compressedMemory = new MemoryStream();
             try
             {
                 var offset = 0;
@@ -48,7 +47,8 @@ namespace RabbitMQStreamBenchmark‎
                     offset += msg.Write(uncompressedData.Slice(offset));
                 }
 
-                using (var gZipStream = new GZipStream(compressedMemory, compressionLevel, true))
+                using var compressedMemory = new MemoryStream();
+                using (var gZipStream = new GZipStream(compressedMemory, compressionLevel))
                 {
                     gZipStream.Write(uncompressedData);
                 }
