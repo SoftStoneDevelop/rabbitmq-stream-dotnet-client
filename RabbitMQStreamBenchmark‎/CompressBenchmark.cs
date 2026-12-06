@@ -151,19 +151,19 @@ namespace RabbitMQStreamBenchmark‎
             await _producer.Send(_currentMessages, CompressionType.Gzip).ConfigureAwait(false);
         }
 
-        [Benchmark(Baseline = false, Description = "ArrayPool Fastest")]
+        [Benchmark(Baseline = false, Description = "New GzipCompressionCodec Fastest")]
         public async Task FastestAsync()
         {
             await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Fastest).ConfigureAwait(false);
         }
 
-        [Benchmark(Baseline = false, Description = "ArrayPool Optimal")]
+        [Benchmark(Baseline = false, Description = "New GzipCompressionCodec Optimal")]
         public async Task OptimalAsync()
         {
             await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.Optimal).ConfigureAwait(false);
         }
 
-        [Benchmark(Baseline = false, Description = "ArrayPool SmallestSize")]
+        [Benchmark(Baseline = false, Description = "New GzipCompressionCodec SmallestSize")]
         public async Task SmallestSizeAsync()
         {
             await _producer.Send(_currentMessages, (CompressionType)5, CompressionLevel.SmallestSize).ConfigureAwait(false);
