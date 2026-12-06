@@ -25,7 +25,13 @@ namespace RabbitMQStreamBenchmark‎
         public void Compress(List<Message> messages, CompressionLevel compressionLevel)
         {
             MessagesCount = messages.Count;
-            UnCompressedSize = messages.Sum(msg => 4 + msg.Size);
+            var unCompressedSize = 0;
+            foreach (var msg in messages)
+            {
+                unCompressedSize += 4 + msg.Size;
+            }
+
+            UnCompressedSize = unCompressedSize;
 
             var tempArray = ArrayPool<byte>.Shared.Rent(UnCompressedSize);
             using var compressedMemory = new MemoryStream();
@@ -40,7 +46,7 @@ namespace RabbitMQStreamBenchmark‎
                     offset += msg.Write(span.Slice(offset));
                 }
 
-                using (var gZipStream = new GZipStream(compressedMemory, CompressionMode.Compress))
+                using (var gZipStream = new GZipStream(compressedMemory, compressionLevel))
                 {
                     gZipStream.Write(span);
                 }
