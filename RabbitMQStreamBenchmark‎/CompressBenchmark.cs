@@ -25,9 +25,9 @@ namespace RabbitMQStreamBenchmark‎
 
         public void Compress(List<Message> messages, CompressionLevel compressionLevel)
         {
-            MessagesCount = messages.Count;
-            var unCompressedSize = 0;
             var messagesSpan = CollectionsMarshal.AsSpan(messages);
+            var unCompressedSize = 0;
+            MessagesCount = messagesSpan.Length;
             foreach (var msg in messagesSpan)
             {
                 unCompressedSize += 4 + msg.Size;
@@ -40,20 +40,25 @@ namespace RabbitMQStreamBenchmark‎
             try
             {
                 var offset = 0;
-                var span = tempArray.AsSpan(0, UnCompressedSize);
+                var uncompressedData = tempArray.AsSpan(0, UnCompressedSize);
                 foreach (var msg in messagesSpan)
                 {
-                    BinaryPrimitives.WriteUInt32BigEndian(span.Slice(offset), (uint)msg.Size);
+                    BinaryPrimitives.WriteUInt32BigEndian(uncompressedData.Slice(offset), (uint)msg.Size);
                     offset += 4;
-                    offset += msg.Write(span.Slice(offset));
+                    offset += msg.Write(uncompressedData.Slice(offset));
                 }
 
-                using (var gZipStream = new GZipStream(compressedMemory, compressionLevel))
+                using (var gZipStream = new GZipStream(compressedMemory, compressionLevel, true))
                 {
-                    gZipStream.Write(span);
+                    gZipStream.Write(uncompressedData);
                 }
 
-                compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedMemory.GetBuffer(), 0, (int)compressedMemory.Length);
+                if (!compressedMemory.TryGetBuffer(out var compressedBuffer))
+                {
+                    throw new Exception("Unforeseen behavior error. It is expected that the internal buffer is available.");
+                }
+
+                compressedReadOnlySequence = new ReadOnlySequence<byte>(compressedBuffer.Array, compressedBuffer.Offset, compressedBuffer.Count);
             }
             finally
             {
