@@ -10,6 +10,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Jobs;
@@ -26,7 +27,8 @@ namespace RabbitMQStreamBenchmark‎
         {
             MessagesCount = messages.Count;
             var unCompressedSize = 0;
-            foreach (var msg in messages)
+            var messagesSpan = CollectionsMarshal.AsSpan(messages);
+            foreach (var msg in messagesSpan)
             {
                 unCompressedSize += 4 + msg.Size;
             }
@@ -39,7 +41,7 @@ namespace RabbitMQStreamBenchmark‎
             {
                 var offset = 0;
                 var span = tempArray.AsSpan(0, UnCompressedSize);
-                foreach (var msg in messages)
+                foreach (var msg in messagesSpan)
                 {
                     BinaryPrimitives.WriteUInt32BigEndian(span.Slice(offset), (uint)msg.Size);
                     offset += 4;
